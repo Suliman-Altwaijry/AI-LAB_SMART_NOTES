@@ -25,6 +25,13 @@ AI_PRACTICE_MODE = os.getenv("AI_PRACTICE_MODE", "on").strip().lower() != "off"
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
 AI_MODEL = os.getenv("AI_MODEL", "claude-haiku-5-5").strip()
 
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "handlers": {"console": {"class": "logging.StreamHandler"}},
+    "loggers": {"notes.ai": {"handlers": ["console"], "level": "INFO"}},
+}
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/

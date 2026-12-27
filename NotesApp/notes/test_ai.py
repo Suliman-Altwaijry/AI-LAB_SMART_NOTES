@@ -85,7 +85,10 @@ class ClaudeTests(TestCase):
     def test_search_uses_real_database_and_only_returns_matches_to_claude(self):
         Note.objects.create(title="Other", body="Unrelated private information.")
         self.responses.extend([search_request("POTTERY"), message("Jamie.")])
-        answer, sources = ai.ask_notes("Who will teach pottery?")
+        with self.assertLogs("notes.ai", level="INFO") as usage:
+            answer, sources = ai.ask_notes("Who will teach pottery?")
+        self.assertEqual(len(usage.records), 2)
+        self.assertNotIn("pottery", str(usage.output))
         self.assertEqual(sources, [self.note])
         self.assertEqual(answer, "Jamie.")
         self.assertEqual(len(self.requests), 2)

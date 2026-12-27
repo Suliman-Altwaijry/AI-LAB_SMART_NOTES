@@ -1,6 +1,7 @@
 """Smart Notes' server-side AI actions. Practice mode never contacts Claude."""
 
 import json
+import logging
 from contextlib import contextmanager
 
 import anthropic
@@ -11,6 +12,8 @@ from pydantic import BaseModel, Field, ValidationError
 
 from . import practice
 from .models import Note
+
+logger = logging.getLogger(__name__)
 
 
 class AIError(Exception):
@@ -68,6 +71,13 @@ def _client():
         raise AIError("The AI service is unavailable. Please try again later.") from None
 
 
+def _log_usage(response):
+    # Count tokens for evaluation without logging notes, questions or credentials.
+    logger.info(
+        "Claude tokens: %d in, %d out", response.usage.input_tokens, response.usage.output_tokens
+    )
+
+
 def _text(response, limit=2000):
     if response.stop_reason != "end_turn":
         raise AIError("The AI could not finish its response. Please try again.")
@@ -99,8 +109,11 @@ def _generate(note, task, *, question=None, output_format=None):
     }
     with _client() as client:
         if output_format is None:
-            return _text(client.messages.create(**request), limit=2000 if question else 600)
+            response = client.messages.create(**request)
+            _log_usage(response)
+            return _text(response, limit=2000 if question else 600)
         response = client.messages.parse(**request, output_format=output_format)
+        _log_usage(response)
         if response.stop_reason != "end_turn" or not response.parsed_output:
             raise AIError(INVALID)
         return response.parsed_output
@@ -195,7 +208,14 @@ def ask_notes(question):
             tool_choice={"type": "auto", "disable_parallel_tool_use": True},
             messages=[{"role": "user", "content": question}],
         )
-        answer = _text(runner.until_done())
+        # A search can take several API calls. Count each round, including the final answer.
+        final = None
+        for response in runner:
+            _log_usage(response)
+            final = response
+        if final is None:
+            raise AIError(INVALID)
+        answer = _text(final)
     if search_failed:
         raise AIError("We couldn't search your notes. Please try again.")
     if not sources or answer == MISSING:
