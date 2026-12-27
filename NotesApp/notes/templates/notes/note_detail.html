@@ -48,7 +48,10 @@
           {% for item in quiz %}
             <li>
               <p dir="auto">{{ item.question }}</p>
-              <details><summary>Show answer</summary><p dir="auto">{{ item.answer }}</p></details>
+              <details>
+                <summary><span>Show answer</span><span>Hide answer</span></summary>
+                <p dir="auto">{{ item.answer }}</p>
+              </details>
             </li>
           {% endfor %}
         </ol>

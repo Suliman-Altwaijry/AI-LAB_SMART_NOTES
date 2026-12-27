@@ -11,10 +11,15 @@ from .models import Note
 @require_GET
 def note_list(request):
     query = request.GET.get("q", "").strip()[:200]
-    notes = Note.objects.order_by("-created_at", "-pk")
+    sort = request.GET.get("sort", "newest")
+    order = {"oldest": "created_at", "title": "title"}.get(sort, "-created_at")
+    notes = Note.objects.order_by(order, "-pk")
     if query:
         notes = notes.filter(Q(title__icontains=query) | Q(body__icontains=query))
-    return render(request, "notes/note_list.html", {"notes": notes, "query": query})
+    return render(request, "notes/note_list.html", {
+        "notes": notes, "query": query, "sort": sort,
+        "list_view": request.GET.get("view") == "list",
+    })
 
 
 @require_GET

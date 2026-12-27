@@ -60,10 +60,17 @@
       }
     })
     document.querySelectorAll('form[data-ai]').forEach(form => {
+      const button = form.querySelector('button')
+      const label = button.innerHTML
       form.addEventListener('submit', () => {
-        const button = form.querySelector('button')
         button.disabled = true
         button.innerText = 'Working…'
+      })
+      window.addEventListener('pageshow', event => {
+        if (event.persisted) {
+          button.disabled = false
+          button.innerHTML = label
+        }
       })
     })
   </script>
