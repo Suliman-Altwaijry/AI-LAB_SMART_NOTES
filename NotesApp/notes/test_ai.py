@@ -157,3 +157,13 @@ class ClaudeTests(TestCase):
         with self.assertRaisesRegex(ai.AIError, "300"):
             ai.ask_notes("x" * 301)
         self.constructor.assert_not_called()
+
+    def test_quiz_boundaries(self):
+        self.note.body = "x" * 12001
+        with self.assertRaisesRegex(ai.AIError, "12,000"):
+            ai.quiz(self.note)
+        self.constructor.assert_not_called()
+        self.note.body = "Hello."
+        self.responses.append(httpx2.Response(401, json={"error": {"message": "private"}}))
+        with self.assertRaisesRegex(ai.AIError, "key"):
+            ai.quiz(self.note)

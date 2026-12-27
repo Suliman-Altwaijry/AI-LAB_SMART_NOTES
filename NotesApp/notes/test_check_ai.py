@@ -23,6 +23,11 @@ class CheckAITests(SimpleTestCase):
         self.assertIn("6 of 6 passed", report)
         self.assertEqual(report.count("s]"), 6)
 
+    def test_quiz_evaluation(self):
+        output = StringIO()
+        call_command("check_ai", quiz=True, stdout=output)
+        self.assertIn("9 of 9 passed", output.getvalue())
+
     @override_settings(AI_PRACTICE_MODE=False)
     @patch("notes.ai.ask_notes")
     def test_wrong_answers_and_provider_errors_fail_the_command(self, ask):

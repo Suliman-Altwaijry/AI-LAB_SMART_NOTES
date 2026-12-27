@@ -58,3 +58,17 @@ class PracticeTests(TestCase):
         note = Note(title="X", body="!")
         self.assertEqual(practice.suggest_tags(note), ["general"])
         self.assertEqual(len(practice.quiz(note)), 3)
+
+    def test_expected_quiz_answers_across_samples(self):
+        expected = {
+            1: ["keeps", "position", "append"],
+            2: ["browser", "matches", "function"],
+            3: ["website", "design", "students"],
+        }
+        for pk, answers in expected.items():
+            note = Note.objects.get(pk=pk)
+            pairs = practice.quiz(note)
+            self.assertEqual([pair["answer"] for pair in pairs], answers)
+            for pair in pairs:
+                sentence = pair["question"].split("\u201c")[1].split("\u201d")[0]
+                self.assertIn(sentence.replace("____", pair["answer"]), note.body)
