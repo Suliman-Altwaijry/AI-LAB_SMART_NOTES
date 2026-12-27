@@ -8,7 +8,7 @@ from contextvars import ContextVar
 import anthropic
 from django.conf import settings
 from django.db import DatabaseError
-from django.db.models import Q
+from django.db.models import Q, QuerySet
 from pydantic import BaseModel, Field, ValidationError
 
 from . import practice
@@ -221,10 +221,11 @@ def ask_notes(question, *, notes=None, trace=None, instruction="Use search_notes
         try:
             if trace:
                 trace(word)
-            if notes is not None:
+            if notes is not None and not isinstance(notes, QuerySet):
                 matches = [n for n in notes if word.casefold() in (n.title + " " + n.body).casefold()][:5]
             else:
-                matches = list(Note.objects.filter(
+                collection = Note.objects if notes is None else notes
+                matches = list(collection.filter(
                     Q(title__icontains=word) | Q(body__icontains=word)
                 ).order_by("-created_at", "-pk")[:5])
         except DatabaseError:

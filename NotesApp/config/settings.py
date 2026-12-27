@@ -143,3 +143,12 @@ STATIC_URL = "static/"
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+REQUIRE_LOGIN = os.getenv("REQUIRE_LOGIN", "off").lower() == "on" or not set(
+    ALLOWED_HOSTS
+).issubset({"localhost", "127.0.0.1", "[::1]"})
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "note_list"
+LOGOUT_REDIRECT_URL = "login"
+AI_DAILY_LIMIT = int(os.getenv("AI_DAILY_LIMIT", "30"))
+AI_MONTHLY_LIMIT = int(os.getenv("AI_MONTHLY_LIMIT", "300"))

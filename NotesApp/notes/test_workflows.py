@@ -141,7 +141,8 @@ class AIWorkflowTests(TestCase):
         question = "When is the outing?"
         ask.return_value = ("The outing is on Friday.", [self.note])
         response = self.client.post(url, {"question": question}, follow=True)
-        ask.assert_called_once_with(question)
+        self.assertEqual(ask.call_args.args, (question,))
+        self.assertIn(self.note, ask.call_args.kwargs["notes"])
         self.assertContains(response, "The outing is on Friday.")
         self.assertContains(response, self.note.title)
 
