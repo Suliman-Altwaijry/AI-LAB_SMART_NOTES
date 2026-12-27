@@ -27,8 +27,8 @@
           <svg class="icon"><use href="#stars"/></svg>Ask my notes
         </a>
       </nav>
-      <span class="mode" title="{% if practice_mode %}Uses local examples without contacting Claude{% else %}AI requests send note content to Claude{% endif %}">
-        {% if practice_mode %}Practice mode{% else %}Claude AI{% endif %}
+      <span class="mode" title="{% if practice_mode %}Uses local examples without an API call{% else %}AI requests send note content to {{ ai_provider }}{% endif %}">
+        {% if practice_mode %}Practice mode{% else %}{{ ai_provider }}{% endif %}
       </span>
     </div>
   </header>

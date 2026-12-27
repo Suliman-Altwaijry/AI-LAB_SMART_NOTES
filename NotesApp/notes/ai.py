@@ -1,4 +1,4 @@
-"""Smart Notes' server-side AI actions. Practice mode never contacts Claude."""
+"""Server-side AI actions for Claude, DeepSeek and offline practice."""
 
 import json
 import logging
@@ -46,11 +46,19 @@ INVALID = "The AI returned an unusable response. Please try again."
 @contextmanager
 def _client():
     """Keep credentials, SDK exceptions and raw provider messages off the page."""
-    if not settings.ANTHROPIC_API_KEY or not settings.AI_MODEL:
+    if settings.AI_PROVIDER == "deepseek":
+        key = settings.DEEPSEEK_API_KEY
+        base_url = "https://api.deepseek.com/anthropic"
+    elif settings.AI_PROVIDER == "anthropic":
+        key = settings.ANTHROPIC_API_KEY
+        base_url = "https://api.anthropic.com"
+    else:
+        raise AIError("Choose deepseek or anthropic for AI_PROVIDER in .env.")
+    if not key or not settings.AI_MODEL:
         raise AIError("Check the AI key and model in .env, or turn on practice mode.")
     try:
         with anthropic.Anthropic(
-            api_key=settings.ANTHROPIC_API_KEY, timeout=20, max_retries=0
+            api_key=key, base_url=base_url, timeout=20, max_retries=0
         ) as client:
             yield client
     except AIError:
@@ -65,6 +73,10 @@ def _client():
         raise AIError("Cannot reach the AI service. Check your connection.") from None
     except (anthropic.BadRequestError, anthropic.NotFoundError):
         raise AIError("The request was rejected. Check the AI model and input.") from None
+    except anthropic.APIStatusError as error:
+        if error.status_code == 402:
+            raise AIError("Your AI account has insufficient credit. Try practice mode.") from None
+        raise AIError("The AI service is unavailable. Please try again later.") from None
     except ValidationError:
         raise AIError(INVALID) from None
     except Exception:
@@ -74,7 +86,8 @@ def _client():
 def _log_usage(response):
     # Count tokens for evaluation without logging notes, questions or credentials.
     logger.info(
-        "Claude tokens: %d in, %d out", response.usage.input_tokens, response.usage.output_tokens
+        "%s tokens: %d in, %d out", settings.AI_PROVIDER,
+        response.usage.input_tokens, response.usage.output_tokens,
     )
 
 
@@ -97,6 +110,23 @@ def _check_question(question):
         raise AIError("Enter a question of up to 300 characters.")
 
 
+def _deepseek_result(client, request, output_format):
+    # DeepSeek's Messages API accepts a named tool instead of Claude's output_config.format.
+    tool = {
+        "name": "return_result",
+        "description": "Return the result in the requested format.",
+        "input_schema": output_format.model_json_schema(),
+    }
+    response = client.messages.create(
+        **request, tools=[tool], tool_choice={"type": "tool", "name": tool["name"]}
+    )
+    _log_usage(response)
+    calls = [block for block in response.content if block.type == "tool_use"]
+    if response.stop_reason != "tool_use" or len(calls) != 1 or calls[0].name != tool["name"]:
+        raise AIError(INVALID)
+    return output_format.model_validate(calls[0].input)
+
+
 def _generate(note, task, *, question=None, output_format=None):
     data = {"title": note.title, "body": note.body}
     if question:
@@ -107,11 +137,15 @@ def _generate(note, task, *, question=None, output_format=None):
         "system": RULES + task,
         "messages": [{"role": "user", "content": json.dumps(data, ensure_ascii=False)}],
     }
+    if settings.AI_PROVIDER == "deepseek":
+        request["thinking"] = {"type": "disabled"}
     with _client() as client:
         if output_format is None:
             response = client.messages.create(**request)
             _log_usage(response)
             return _text(response, limit=2000 if question else 600)
+        if settings.AI_PROVIDER == "deepseek":
+            return _deepseek_result(client, request, output_format)
         response = client.messages.parse(**request, output_format=output_format)
         _log_usage(response)
         if response.stop_reason != "end_turn" or not response.parsed_output:
@@ -161,7 +195,7 @@ def quiz(note):
 
 
 def ask_notes(question):
-    """Let Claude request a keyword search. Only Django can read the database."""
+    """Let the model request a keyword search. Only Django can read the database."""
     _check_question(question)
     if settings.AI_PRACTICE_MODE:
         return practice.ask_notes(question)
@@ -186,7 +220,7 @@ def ask_notes(question):
                 Q(title__icontains=word) | Q(body__icontains=word)
             ).order_by("-created_at", "-pk")[:5])
         except DatabaseError:
-            # The SDK forwards tool errors to Claude. Keep database details local.
+            # The SDK forwards tool errors to the provider. Keep database details local.
             search_failed = True
             return "Search unavailable."
         excerpts = []
@@ -198,7 +232,9 @@ def ask_notes(question):
         return json.dumps(excerpts, ensure_ascii=False)
 
     with _client() as client:
+        options = {"thinking": {"type": "disabled"}} if settings.AI_PROVIDER == "deepseek" else {}
         runner = client.beta.messages.tool_runner(
+            **options,
             model=settings.AI_MODEL,
             max_tokens=1000,
             max_iterations=3,

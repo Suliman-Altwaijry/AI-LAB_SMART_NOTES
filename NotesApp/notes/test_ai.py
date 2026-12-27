@@ -28,7 +28,10 @@ def search_request(word):
     }, "tool_use")
 
 
-@override_settings(AI_PRACTICE_MODE=False, ANTHROPIC_API_KEY="example", AI_MODEL="test-model")
+@override_settings(
+    AI_PROVIDER="anthropic", AI_PRACTICE_MODE=False,
+    ANTHROPIC_API_KEY="example", AI_MODEL="test-model",
+)
 class ClaudeTests(TestCase):
     def setUp(self):
         self.note = Note.objects.create(title="Workshop", body="Jamie will teach pottery.")

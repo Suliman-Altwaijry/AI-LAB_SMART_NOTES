@@ -20,10 +20,14 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / ".env")
 
-# Only an explicit opt-in sends notes to Claude.
+# Only an explicit opt-in sends notes to the selected provider.
 AI_PRACTICE_MODE = os.getenv("AI_PRACTICE_MODE", "on").strip().lower() != "off"
+AI_PROVIDER = os.getenv("AI_PROVIDER", "anthropic").strip().lower()
+DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY", "").strip()
 ANTHROPIC_API_KEY = os.getenv("ANTHROPIC_API_KEY", "").strip()
-AI_MODEL = os.getenv("AI_MODEL", "claude-haiku-5-5").strip()
+AI_MODEL = os.getenv(
+    "AI_MODEL", "deepseek-flash" if AI_PROVIDER == "deepseek" else "claude-haiku-5-5"
+).strip()
 
 LOGGING = {
     "version": 1,
