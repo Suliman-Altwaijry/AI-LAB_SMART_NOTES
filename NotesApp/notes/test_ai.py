@@ -66,6 +66,11 @@ class ClaudeTests(TestCase):
         self.assertEqual(ai.suggest_tags(self.note), ["pottery", "clay"])
         self.assertEqual(self.requests[0]["output_config"]["format"]["type"], "json_schema")
 
+    def test_multiword_tag_rejected(self):
+        self.responses.append(message('{"tags":["Team meeting"]}'))
+        with self.assertRaises(ai.AIError):
+            ai.suggest_tags(self.note)
+
     def test_blank_tag_rejected(self):
         self.responses.append(message('{"tags":["  "]}'))
         with self.assertRaises(ai.AIError):

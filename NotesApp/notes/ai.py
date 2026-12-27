@@ -3,6 +3,7 @@
 import json
 import logging
 from contextlib import contextmanager
+from contextvars import ContextVar
 
 import anthropic
 from django.conf import settings
@@ -14,6 +15,7 @@ from . import practice
 from .models import Note
 
 logger = logging.getLogger(__name__)
+last_usage = ContextVar("last_usage")
 
 
 class AIError(Exception):
@@ -85,6 +87,7 @@ def _client():
 
 def _log_usage(response):
     # Count tokens for evaluation without logging notes, questions or credentials.
+    last_usage.set(response.usage)
     logger.info(
         "%s tokens: %d in, %d out", settings.AI_PROVIDER,
         response.usage.input_tokens, response.usage.output_tokens,
@@ -172,9 +175,9 @@ def suggest_tags(note):
     _check_note(note)
     if settings.AI_PRACTICE_MODE:
         return practice.suggest_tags(note)
-    result = _generate(note, "Suggest up to three short topic tags.", output_format=Tags)
+    result = _generate(note, "Suggest three different lowercase single-word topic tags. Use no spaces.", output_format=Tags)
     tags = [tag.strip().lower() for tag in result.tags]
-    if any(not 1 <= len(tag) <= 30 or not tag.isprintable() for tag in tags):
+    if any(not 1 <= len(tag) <= 30 or not tag.isprintable() or len(tag.split()) != 1 for tag in tags):
         raise AIError(INVALID)
     return list(dict.fromkeys(tags))
 
@@ -194,11 +197,11 @@ def quiz(note):
     return items
 
 
-def ask_notes(question):
+def ask_notes(question, *, notes=None, trace=None, instruction="Use search_notes before answering."):
     """Let the model request a keyword search. Only Django can read the database."""
     _check_question(question)
     if settings.AI_PRACTICE_MODE:
-        return practice.ask_notes(question)
+        return practice.ask_notes(question, notes=notes)
 
     # Store sources only for this question, never across requests.
     sources = {}
@@ -216,9 +219,14 @@ def ask_notes(question):
         if not 2 <= len(word) <= 60 or not word.isprintable():
             return "Use a keyword between 2 and 60 characters."
         try:
-            matches = list(Note.objects.filter(
-                Q(title__icontains=word) | Q(body__icontains=word)
-            ).order_by("-created_at", "-pk")[:5])
+            if trace:
+                trace(word)
+            if notes is not None:
+                matches = [n for n in notes if word.casefold() in (n.title + " " + n.body).casefold()][:5]
+            else:
+                matches = list(Note.objects.filter(
+                    Q(title__icontains=word) | Q(body__icontains=word)
+                ).order_by("-created_at", "-pk")[:5])
         except DatabaseError:
             # The SDK forwards tool errors to the provider. Keep database details local.
             search_failed = True
@@ -239,7 +247,7 @@ def ask_notes(question):
             max_tokens=1000,
             max_iterations=3,
             thread=False,
-            system=RULES + "Use search_notes before answering. Try at most two searches. " + ANSWER,
+            system=RULES + instruction + " Try at most two searches. " + ANSWER,
             tools=[search_notes],
             tool_choice={"type": "auto", "disable_parallel_tool_use": True},
             messages=[{"role": "user", "content": question}],

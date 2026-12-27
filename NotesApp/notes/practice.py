@@ -102,6 +102,8 @@ def ask_note(note, question):
     return answer
 
 
-def ask_notes(question):
+def ask_notes(question, *, notes=None):
+    if notes is not None:
+        return _find_answer(notes, question)
     notes = Note.objects.only("title", "body").order_by("-created_at", "-pk")
     return _find_answer(notes.iterator(), question)

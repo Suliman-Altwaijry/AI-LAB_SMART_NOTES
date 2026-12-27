@@ -11,40 +11,69 @@ from notes import ai
 from notes.models import Note
 
 
-# Sample note ID, question, expected keyword or missing-information response.
+# Collection questions have no hint about which note contains the answer.
 CASES = [
-    (1, "What does get() return for a missing key?", "None"),
-    (2, "What happens if no URL matches?", "404"),
-    (3, "Who will design the home page?", "Sara"),
-    (3, "How much does the website cost?", ai.MISSING),
+    ("Who will design the home page?", "Sara"),
+    ("When must the first version of the website be ready?", "20 March|March 20"),
+    ("Which dictionary method returns None when a key is missing?", "get"),
+    ("How much does the website cost?", re.escape(ai.MISSING)),
+    ("Who will collect the photos?", "Lina"),
+    ("What happens if no URL matches?", "404"),
 ]
 
 
 class Command(BaseCommand):
-    help = "Check AI answers on sample notes. Live mode makes billable API calls."
+    help = "Evaluate sample notes only. Live mode makes billable API calls."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--quiz", action="store_true", help="Also check three quizzes.")
+        parser.add_argument("--trace", action="store_true", help="Print sample search keywords.")
+        parser.add_argument("--alternate", action="store_true", help="Try a different retrieval prompt.")
 
     def handle(self, *args, **options):
         fixture = settings.BASE_DIR / "notes" / "fixtures" / "sample_notes.json"
         rows = json.loads(fixture.read_text(encoding="utf-8"))
-        samples = {row["pk"]: Note(**row["fields"]) for row in rows}
-        mode = "Practice" if settings.AI_PRACTICE_MODE else "Live"
+        samples = [Note(pk=row["pk"], **row["fields"]) for row in rows]
+        mode = "Practice" if settings.AI_PRACTICE_MODE else settings.AI_MODEL
         self.stdout.write(f"{mode} mode, sample notes only")
+        kwargs = {"notes": samples}
+        if options["trace"]:
+            kwargs["trace"] = lambda word: self.stdout.write(f"Search: {word}")
+        if options["alternate"]:
+            kwargs["instruction"] = "Search first with the most distinctive noun in the question."
         passed = 0
-        for sample_id, question, expected in CASES:
+        for question, expected in CASES:
             start = perf_counter()
             try:
-                answer = ai.ask_note(samples[sample_id], question)
+                answer, sources = ai.ask_notes(question, **kwargs)
             except ai.AIError as error:
                 result = f"ERROR ({error})"
             else:
-                if re.search(rf"(?<!\w){re.escape(expected)}(?!\w)", answer, re.IGNORECASE):
+                match = re.search(rf"(?<!\w)(?:{expected})(?!\w)", answer, re.IGNORECASE)
+                if match and (sources or answer == ai.MISSING):
                     result = "PASS"
                     passed += 1
                 else:
-                    result = f"FAIL (expected {expected})"
+                    result = f"FAIL (expected {expected}, received {answer})"
             self.stdout.write(f"{result} [{perf_counter() - start:.3f}s] {question}")
 
-        score = f"{passed} of {len(CASES)} passed"
-        if passed != len(CASES):
+        total = len(CASES)
+        if options["quiz"]:
+            # Each sample quiz should cover its topic and contain three distinct pairs.
+            topics = ["list|dictionary|key", "django|request|url", "website|sara|home page"]
+            for note, topic in zip(samples, topics):
+                total += 1
+                try:
+                    pairs = ai.quiz(note)
+                    valid = (len(pairs) == 3 and len({q["question"] for q in pairs}) == 3
+                             and all(q["answer"].strip() for q in pairs)
+                             and re.search(topic, str(pairs), re.I))
+                except ai.AIError as error:
+                    valid, pairs = False, str(error)
+                passed += int(bool(valid))
+                self.stdout.write(f"{note.title}: " + ("PASS" if valid else f"FAIL {pairs}"))
+
+        score = f"{passed} of {total} passed"
+        if passed != total:
             raise CommandError(score)
         self.stdout.write(score)
